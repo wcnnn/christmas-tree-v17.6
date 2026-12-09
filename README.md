@@ -5,23 +5,33 @@
 | 方式 | 地址 | 说明 |
 | --- | --- | --- |
 | 在线 | **https://wcnnn.github.io/christmas-tree-v17.6/** | 打开即玩，依赖 CDN 加载 three.js / MediaPipe |
-| 离线单文件 | **[offline.html](offline.html)** | 21.8 MB，双击本地打开，零网络请求 |
+| 离线单文件 | **[offline.html](offline.html)** | 29.7 MB，双击本地打开，零网络请求，**摄像头手势可用** |
 
 ---
 
-## 离线单文件（发给别人也能直接看）
+## 离线单文件
 
-`offline.html` 把所有依赖**内嵌进同一个 HTML**：
+`offline.html` 把所有依赖内嵌进同一个 HTML：
 
-- three.js r160 与全部 addons（EffectComposer / RenderPass / UnrealBloomPass / RoomEnvironment 等）→ `importmap` + `data:` URI
-- MediaPipe tasks-vision、wasm、`hand_landmarker.task` 模型 → base64 内嵌，运行时转 blob
-- 7 套 Google 字体的 126 个 woff2 → base64 内联 `@font-face`
+| 依赖 | 处理方式 |
+| --- | --- |
+| three.js r160 + 9 个 addons | `importmap` 直接映射到 `data:` URI 模块，无相对路径解析 |
+| MediaPipe tasks-vision core | 官方 `vision_bundle` 以 `data:` URI 内嵌，按需 `import('mp-core')` |
+| wasm loader + wasm（SIMD） | `data:text/javascript` / `data:application/wasm`，避免 `file://` 下 `blob:` 的 origin 限制 |
+| `hand_landmarker.task` 手势模型 | `data:application/octet-stream` |
+| 7 套 Google 字体 / 126 个 woff2 | base64 内联 `@font-face` |
 
-因此**双击就能用，不联网也不报错**。要求 Chrome / Edge / Safari 新版（需 WebGL2）。
+### 摄像头手势
 
-> 唯一受限项：`file://` 下浏览器不允许注册 Service Worker，手势识别会自动跳过；其余功能（粒子树、四主题、照片挂饰、音乐、截图、分享链接）全部正常。想用手势就打开上面的在线地址。
+`file://` 在 Chrome / Edge 中属于**安全上下文**（`isSecureContext === true`），所以 `getUserMedia` 与 WebAssembly 都可用，手势识别在离线文件里同样工作：
 
----
+1. 首次打开时地址栏会**弹出摄像头授权**，选择「允许」
+2. 与摄像头保持 20–30 cm，手倾斜约 45°，光线充足
+3. 张开手掌 = 散开，握拳 = 聚合，捏合 = 抓照片
+
+若误点了「拒绝」，点右下角摄像框里的 **重试**；或点地址栏的摄像头图标改回允许后刷新。
+
+> 说明：`file://` 下无法注册 Service Worker，本页已不依赖它（wasm 与模型都走 `data:` URI）。Safari 对 `file://` 的摄像头限制较严，若要在 macOS 上用摄像头，请改用上面的在线地址。
 
 ## 在线版
 
