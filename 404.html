@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>404 · 回到圣诞树</title>
+<style>
+  html,body{height:100%;margin:0;background:#050607;color:#f6dfa2;
+    font-family:"Cinzel",Georgia,"Songti SC",serif;display:flex;align-items:center;justify-content:center}
+  .box{text-align:center;padding:24px}
+  h1{font-size:clamp(40px,12vw,96px);margin:0;letter-spacing:.12em;
+    background:linear-gradient(180deg,#fff6d6,#e8c168 45%,#9d7a2a);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  p{opacity:.72;margin:14px 0 26px;letter-spacing:.08em}
+  a{color:#f0d48a;border:1px solid rgba(212,175,55,.55);border-radius:999px;
+    padding:12px 26px;text-decoration:none;letter-spacing:.14em;transition:.25s}
+  a:hover{background:rgba(212,175,55,.16)}
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>404</h1>
+    <p>这条路径上没有挂饰</p>
+    <a href="./">回到圣诞树</a>
+  </div>
+  <script>
+    // 静态站没有 router，直接带回根目录，顺手保留 hash 里的分享配置
+    setTimeout(function(){ location.replace('./' + location.hash); }, 5000);
+  </script>
+</body>
+</html>
