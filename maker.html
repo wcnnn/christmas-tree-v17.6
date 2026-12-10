@@ -129,8 +129,8 @@
   </div>
 </div>
 
-<div class="card">
-  <div class="label">第 5 步 · 八音音效</div>
+<div class="card" id="sfx-card">
+  <div class="label">第 5 步 · 八音音效 <b id="sfx-tip" style="color:#ffd08a">（仅「八音窍」主题可用）</b></div>
   <label class="pick" id="pickSfx" style="display:flex;margin-bottom:10px">＋ 点击音效（可选）<input type="file" id="sfx" accept="audio/*"></label>
   <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#cfc6b2;line-height:1.6">
     <input type="checkbox" id="sfx-on" checked style="margin-top:3px">
@@ -399,6 +399,7 @@
   var QUALITY = 0.82;
   var PART_COUNT = 8;
   var TOTAL_SIZE = 31097177;
+  /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
   /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
   /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
   /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
@@ -817,6 +818,36 @@
     }
   }
 
+
+  /* ---------- 第 5 步：只有八音窍主题可勾选 ---------- */
+  function syncSfxEnabled() {
+    var picked = document.querySelector('input[name=theme]:checked');
+    var isBayin = !!(picked && picked.value === 'bayin');
+    var cb = document.getElementById('sfx-on');
+    var fi = document.getElementById('sfx');
+    var pk = document.getElementById('pickSfx');
+    var card = document.getElementById('sfx-card');
+    var tip = document.getElementById('sfx-tip');
+
+    if (cb) {
+      cb.disabled = !isBayin;
+      if (!isBayin) cb.checked = false;
+    }
+    if (fi) { fi.disabled = !isBayin; if (!isBayin) fi.value = ''; }
+    if (pk) {
+      pk.style.opacity = isBayin ? '1' : '.38';
+      pk.style.pointerEvents = isBayin ? 'auto' : 'none';
+      pk.classList.toggle('ready', isBayin && pk.classList.contains('ready'));
+    }
+    if (card) card.style.opacity = isBayin ? '1' : '.55';
+    if (tip) tip.style.display = isBayin ? 'none' : 'inline';
+  }
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll('input[name=theme]'),
+    function (r) { r.addEventListener('change', syncSfxEnabled); }
+  );
+  syncSfxEnabled();
   go.addEventListener('click', build);
 
   /* ---------- 自检 ---------- */
