@@ -85,22 +85,25 @@
 
 <h1>圣诞树 · 手机定制</h1>
 <div class="sub">选照片和音乐，生成带手势模型的单文件 HTML</div>
+<div class="sub" style="margin-top:-8px;font-size:12px">点第一个按钮就会自动把模板下好，不用自己找文件</div>
 
 <div class="card">
   <div class="label">第 1 步 · 准备模板 <b>31 MB，含手势模型</b></div>
-  <ol class="steps">
-    <li>点下面按钮，用浏览器把模板下载到手机</li>
-    <li>下完回到本页，点「选择已下载的模板」</li>
-  </ol>
-  <a class="hero" id="dl" href="offline.html" download="offline.html">① 下载模板 offline.html</a>
-  <div class="rowlink">
-    <label class="pick" id="pickTpl" style="flex:1">② 选择已下载的模板<input type="file" id="tplFile" accept=".html,text/html"></label>
-  </div>
+  <a class="hero" id="auto" href="javascript:void(0)">一键准备模板（分片下载，最稳）</a>
+  <div id="tplInfo" style="font-size:12px;opacity:.65;margin-top:8px"></div>
   <hr class="sep">
-  <div class="rowlink">
-    <button class="ghost" id="online">或：直接在线拉取（失败可重试）</button>
-  </div>
-  <div id="tplInfo" style="font-size:12px;opacity:.6;margin-top:8px"></div>
+  <details id="more">
+    <summary style="font-size:13px;color:#cfc6b2;opacity:.75;cursor:pointer">其他方式（点开）</summary>
+    <div style="margin-top:10px">
+      <a class="ghost" id="dl" href="offline.html" download="offline.html"
+         style="display:block;text-decoration:none;margin-bottom:8px">① 直接下载模板文件</a>
+      <div style="font-size:12px;opacity:.55;line-height:1.7;margin-bottom:10px">
+        下载后点下面选它；若点了没反应，长按上面的链接选「保存链接」
+      </div>
+      <label class="pick" id="pickTpl" style="display:flex">② 选择已下载的模板<input type="file" id="tplFile" accept=".html,text/html"></label>
+      <button class="ghost" id="online" style="margin-top:8px">③ 一次性在线拉取（31 MB 单请求）</button>
+    </div>
+  </details>
 </div>
 
 <div class="card">
@@ -158,6 +161,7 @@
   var tplInfo = document.getElementById('tplInfo');
   var tplPick = document.getElementById('pickTpl');
   var onlineBtn = document.getElementById('online');
+  var autoBtn = document.getElementById('auto');
 
   var templateBytes = null;
   var lastAction = null;
@@ -253,6 +257,82 @@
       x.send();
     });
   }
+
+  /* ---------- 分片下载（主路径） ---------- */
+  var PART_COUNT = 8;
+  var TOTAL_SIZE = 31097177;
+
+  function partURL(i) { return 'tpl/p' + i + '.bin'; }
+
+  async function loadChunked() {
+    lastAction = loadChunked;
+    autoBtn.disabled = true;
+    retryBtn.style.display = 'none';
+    templateBytes = null;
+    var got = [];        // 每片字节
+    var done = 0;        // 已完成字节
+
+    for (var i = 1; i <= PART_COUNT; i++) {
+      var okPart = null;
+      for (var attempt = 1; attempt <= 3 && !okPart; attempt++) {
+        try {
+          say('正在下载模板分片 ' + i + '/' + PART_COUNT +
+              (attempt > 1 ? '（第 ' + attempt + ' 次重试）' : '') + '…', 'tip');
+          okPart = await xhrGet(partURL(i) + '?r=' + Date.now() + '-' + attempt, function (n) {
+            /* 单片进度只刷新文字，总进度按已完成片数算 */
+            var pct = (done + n) / TOTAL_SIZE * 100;
+            progress(Math.min(99, pct));
+            tplInfo.textContent = '分片 ' + i + '/' + PART_COUNT + '：' + fmt(n) +
+                                  '　总计 ' + Math.round(Math.min(99, pct)) + '%';
+          });
+          if (!okPart.length) throw new Error('分片为空');
+        } catch (e) {
+          okPart = null;
+          if (attempt === 3) {
+            say('✗ 分片 ' + i + ' 下载失败：' + e.message +
+                '\n换个网络（WiFi／流量切换）后点「重试」，已完成的进度会重新开始。', 'err');
+            retryBtn.style.display = 'inline-block';
+            hideBar();
+            autoBtn.disabled = false;
+            return;
+          }
+          say('分片 ' + i + ' 第 ' + attempt + ' 次失败（' + e.message + '），2 秒后重试…', 'warn');
+          await new Promise(function (r) { setTimeout(r, 2000); });
+        }
+      }
+      got.push(okPart);
+      done += okPart.length;
+      progress(Math.min(99, done / TOTAL_SIZE * 100));
+    }
+
+    /* 拼接 */
+    say('正在拼接模板…', 'tip');
+    var total = 0;
+    for (var k = 0; k < got.length; k++) total += got[k].length;
+    var all = new Uint8Array(total);
+    var off = 0;
+    for (var m = 0; m < got.length; m++) { all.set(got[m], off); off += got[m].length; }
+    got = null;
+
+    try {
+      validate(all, '分片拼出的模板');
+    } catch (e) {
+      say('✗ ' + e.message, 'err');
+      retryBtn.style.display = 'inline-block';
+      hideBar();
+      autoBtn.disabled = false;
+      return;
+    }
+
+    templateBytes = all;
+    tplPick.classList.add('ready');
+    tplInfo.textContent = '✓ 模板已就绪（' + fmt(all.length) + '）';
+    progress(100);
+    say('模板准备好了，接着选素材', 'ok');
+    setTimeout(hideBar, 600);
+    autoBtn.disabled = false;
+  }
+  autoBtn.addEventListener('click', loadChunked);
 
   async function loadOnline() {
     lastAction = loadOnline;
@@ -458,7 +538,7 @@
       var pre = document.createElement('pre');
       pre.id = 'selftest';
       try {
-        await loadOnline();
+        await loadChunked();
         if (!templateBytes) throw new Error('未取得模板');
         pre.textContent = 'TEMPLATE=' + templateBytes.length +
                           ' DATA_AT=' + findBytes(templateBytes, MARK_DATA) +
