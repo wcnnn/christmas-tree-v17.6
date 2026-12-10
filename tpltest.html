@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>chunk diag</title></head>
+<body>
+<pre id="o">running...</pre>
+<script>
+var o = document.getElementById('o');
+var lines = [];
+function w(s) { lines.push(s); o.textContent = lines.join('\n'); }
+
+var URL1 = 'tpl/p1.bin';
+
+function xhrTest(url, label, withQuery) {
+  return new Promise(function (res) {
+    var u = url + (withQuery ? '?r=' + Date.now() : '');
+    var x = new XMLHttpRequest();
+    var t0 = Date.now();
+    x.open('GET', u, true);
+    x.responseType = 'arraybuffer';
+    x.timeout = 60000;
+    x.onload = function () {
+      w(label + ' XHR status=' + x.status + ' bytes=' + (x.response ? x.response.byteLength : -1) +
+        ' type=' + x.getResponseHeader('content-type') + ' ms=' + (Date.now() - t0));
+      res(true);
+    };
+    x.onerror = function () {
+      w(label + ' XHR onerror status=' + x.status + ' ms=' + (Date.now() - t0) + ' url=' + u);
+      res(false);
+    };
+    x.ontimeout = function () { w(label + ' XHR timeout ms=' + (Date.now() - t0)); res(false); };
+    x.onabort = function () { w(label + ' XHR abort'); res(false); };
+    x.send();
+  });
+}
+
+function fetchTest(url, label) {
+  var t0 = Date.now();
+  return fetch(url, { cache: 'no-store' })
+    .then(function (r) {
+      return r.arrayBuffer().then(function (b) {
+        w(label + ' fetch status=' + r.status + ' bytes=' + b.byteLength +
+          ' ms=' + (Date.now() - t0));
+      });
+    })
+    .catch(function (e) { w(label + ' fetch ERR ' + e.name + ': ' + e.message); });
+}
+
+(async function () {
+  w('origin=' + location.origin + ' protocol=' + location.protocol);
+  w('secureContext=' + window.isSecureContext);
+  await xhrTest(URL1, '[p1 noquery]', false).catch(function () {});
+  await xhrTest(URL1, '[p1 query]', true).catch(function () {});
+  await fetchTest(URL1, '[p1 fetch]');
+  await xhrTest('offline.html', '[offline noquery]', false).catch(function () {});
+  w('DONE');
+})();
+</script>
+</body>
+</html>
