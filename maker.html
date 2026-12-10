@@ -128,6 +128,15 @@
   </div>
 </div>
 
+<div class="card">
+  <div class="label">第 5 步 · 八音音效</div>
+  <label class="pick" id="pickSfx" style="display:flex;margin-bottom:10px">＋ 点击音效（可选）<input type="file" id="sfx" accept="audio/*"></label>
+  <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#cfc6b2;line-height:1.6">
+    <input type="checkbox" id="sfx-on" checked style="margin-top:3px">
+    <span>启用八音：点画面 / 按空格发声。<br>不选文件时用内置合成钟片；选了就播你上传的原声。</span>
+  </label>
+</div>
+
 <button class="go" id="go">生成并下载</button>
 <div class="bar" id="bar"><i></i></div>
 <div id="status"></div>
@@ -138,6 +147,245 @@
   · 会自动在 4 个下载源之间切换，某个源不通就换下一个<br>
   · 照片自动压到最长边 1200 像素，最多 12 张
 </div>
+
+<script type="text/plain" id="bayin-src">
+/* ===== 八音圣诞树 · 音效模块 =====
+   - 若 window.__BAYIN_SFX 提供了音频（data: URL 或 http 地址），点击画面就播它（八音窍原声）
+   - 否则用 Web Audio 合成钟片音色（八音阶）
+   - 环境风铃只在合成模式下播放，避免和原声打架
+   - 音量跟随界面上的「音量调节」滑杆
+   - 双击页面切换开 / 关
+*/
+(function () {
+  'use strict';
+  if (window.__BAYIN__) return;
+
+  var SFX = window.__BAYIN_SFX || '';
+  window.__BAYIN__ = { on: true, ready: false, mode: SFX ? 'sample' : 'synth' };
+
+  var SCALE = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51];
+  var LABEL = ['1', '2', '3', '5', '6', '1̇', '2̇', '3̇'];
+
+  var AC = null, MASTER = null, ambientTimer = null, stepIdx = 0, started = false;
+  var sample = null, samplePool = [];
+
+  function volume() {
+    var s = document.getElementById('slider-volume');
+    var v = s ? parseFloat(s.value) : 50;
+    if (!isFinite(v)) v = 50;
+    return Math.max(0, Math.min(1, v / 100));
+  }
+
+  function ctx() {
+    if (AC) {
+      if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
+      return AC;
+    }
+    var C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    try {
+      AC = new C();
+      MASTER = AC.createGain();
+      MASTER.gain.value = 0.85;
+      MASTER.connect(AC.destination);
+      window.__BAYIN__.ready = true;
+    } catch (e) { return null; }
+    return AC;
+  }
+
+  /* ---------- 采样播放（八音窍原声） ---------- */
+  function initSample() {
+    if (!SFX || sample) return;
+    try {
+      sample = new Audio();
+      sample.src = SFX;
+      sample.preload = 'auto';
+      sample.setAttribute('playsinline', '');
+      /* 预建 3 个副本，连点不打架 */
+      for (var i = 0; i < 3; i++) {
+        var a = (i === 0) ? sample : new Audio();
+        if (i) { a.src = SFX; a.preload = 'auto'; a.setAttribute('playsinline', ''); }
+        a.volume = volume();
+        samplePool.push(a);
+      }
+    } catch (e) { sample = null; }
+  }
+
+  var poolIdx = 0;
+  function playSample() {
+    initSample();
+    if (!samplePool.length) return false;
+    var a = samplePool[poolIdx % samplePool.length];
+    poolIdx++;
+    try {
+      a.volume = volume();
+      a.currentTime = 0;
+      var p = a.play();
+      window.__BAYIN__.lastPlayAt = Date.now();
+      window.__BAYIN__.playCount = (window.__BAYIN__.playCount || 0) + 1;
+      if (p && p.catch) p.catch(function (err) { window.__BAYIN__.lastError = String(err); });
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ---------- 合成钟片 ---------- */
+  function bell(freq, delay, dur, amp) {
+    var c = ctx();
+    if (!c) return;
+    var v = volume();
+    if (v <= 0.001) return;
+    var t = c.currentTime + (delay || 0);
+    var peak = (amp || 0.24) * v;
+    var length = dur || 1.8;
+
+    var g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.007);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    g.connect(MASTER);
+
+    var parts = [
+      { f: freq,         a: 1.00 },
+      { f: freq * 2.005, a: 0.22 },
+      { f: freq * 3.01,  a: 0.07 }
+    ];
+    var stop = t + length + 0.05;
+    parts.forEach(function (p) {
+      var o = c.createOscillator();
+      var og = c.createGain();
+      o.type = 'sine';
+      o.frequency.value = p.f;
+      og.gain.value = p.a;
+      o.connect(og); og.connect(g);
+      o.start(t); o.stop(stop);
+    });
+  }
+
+  function run(startIdx, count, gap, amp) {
+    for (var i = 0; i < count; i++) {
+      bell(SCALE[(startIdx + i) % SCALE.length], i * (gap || 0.16), 1.6, amp || 0.2);
+    }
+  }
+
+  /* ---------- 视觉：音符浮起 ---------- */
+  function spark(label, glyph) {
+    try {
+      var d = document.createElement('div');
+      d.textContent = glyph || label || '♪';
+      d.style.cssText = 'position:fixed;left:' + (18 + Math.random() * 64) + 'vw;bottom:18vh;' +
+        'font:600 22px/1 "Songti SC",serif;color:rgba(232,200,119,.9);' +
+        'text-shadow:0 0 12px rgba(232,200,119,.75);pointer-events:none;z-index:9998;' +
+        'transition:transform 1.5s cubic-bezier(.2,.7,.3,1),opacity 1.5s ease-out;';
+      document.body.appendChild(d);
+      requestAnimationFrame(function () {
+        d.style.transform = 'translateY(-26vh) scale(1.25)';
+        d.style.opacity = '0';
+      });
+      setTimeout(function () { d.remove(); }, 1700);
+    } catch (e) {}
+  }
+
+  function playStep() {
+    if (window.__BAYIN__.mode === 'sample') {
+      var ok = playSample();
+      spark('♪', '♪');
+      if (ok) return;
+    }
+    var i = stepIdx % SCALE.length;
+    bell(SCALE[i], 0, 1.9, 0.26);
+    spark(LABEL[i], LABEL[i]);
+    stepIdx = (stepIdx + 1) % SCALE.length;
+  }
+
+  /* ---------- 环境风铃（仅合成模式） ---------- */
+  function scheduleAmbient() {
+    if (ambientTimer) clearTimeout(ambientTimer);
+    if (!window.__BAYIN__.on) return;
+    if (window.__BAYIN__.mode === 'sample') return;
+    var wait = 2000 + Math.random() * 1200;
+    ambientTimer = setTimeout(function () {
+      if (window.__BAYIN__.on && !document.hidden) {
+        var i = Math.floor(Math.random() * SCALE.length);
+        bell(SCALE[i], 0, 2.1, 0.10 + Math.random() * 0.05);
+        spark(LABEL[i], LABEL[i]);
+      }
+      scheduleAmbient();
+    }, wait);
+  }
+
+  function jingle() {
+    if (window.__BAYIN__.mode === 'sample') return;
+    var E = 659.25, G = 783.99, C = 523.25, D = 587.33;
+    var seq = [
+      [E, 0.00], [E, 0.24], [E, 0.48],
+      [E, 0.78], [E, 1.02], [E, 1.26],
+      [E, 1.56], [G, 1.80], [C, 2.04], [D, 2.28], [E, 2.52]
+    ];
+    seq.forEach(function (n) { bell(n[0], n[1], 1.5, 0.2); });
+  }
+
+  function startAll() {
+    if (started) return;
+    if (window.__BAYIN__.mode === 'sample') { initSample(); started = true; return; }
+    if (!ctx()) return;
+    if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
+    started = true;
+    try { jingle(); } catch (e) {}
+    setTimeout(function () { run(0, 8, 0.17, 0.13); }, 120);
+    scheduleAmbient();
+  }
+
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { startAll(); }, { passive: true });
+  });
+
+  /* ---------- 交互 ---------- */
+  document.addEventListener('pointerdown', function (e) {
+    if (!window.__BAYIN__.on) return;
+    if (e.target && e.target.closest &&
+        e.target.closest('#ui-layer, #left-sidebar, .panel, button, input, select, label, a')) return;
+    startAll();
+    playStep();
+  }, { passive: true });
+
+  window.addEventListener('keydown', function (e) {
+    if (!window.__BAYIN__.on) return;
+    var k = e.key && e.key.toLowerCase();
+    if (k === ' ' || k === 'z' || k === 'x' || k === 's') { startAll(); playStep(); }
+  });
+
+  /* 双击切换开关（避开界面控件） */
+  document.addEventListener('dblclick', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#ui-layer, #left-sidebar, .panel')) return;
+    window.__BAYIN__.on = !window.__BAYIN__.on;
+    if (window.__BAYIN__.on) { startAll(); playStep(); }
+    var tip = document.createElement('div');
+    tip.textContent = window.__BAYIN__.on ? '八音 · 开' : '八音 · 关';
+    tip.style.cssText = 'position:fixed;left:50%;bottom:12vh;transform:translateX(-50%);' +
+      'padding:8px 16px;border-radius:20px;background:rgba(20,18,12,.9);color:#e8c877;' +
+      'border:1px solid rgba(232,200,119,.4);font:13px/1 system-ui;z-index:9999;pointer-events:none;';
+    document.body.appendChild(tip);
+    setTimeout(function () { tip.remove(); }, 1200);
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; }
+    } else if (window.__BAYIN__.on) {
+      scheduleAmbient();
+    }
+  });
+
+  window.__BAYIN__.play = playStep;
+  window.__BAYIN__.run = run;
+  window.__BAYIN__.start = startAll;
+  window.__BAYIN__.setSfx = function (url) {
+    SFX = url; sample = null; samplePool = [];
+    window.__BAYIN__.mode = url ? 'sample' : 'synth';
+    initSample();
+  };
+})();
+</script>
 
 <script>
 (function () {
@@ -493,6 +741,9 @@
       }
 
       var music = musicFile ? await readDataURL(musicFile) : '';
+      var sfxFile = (document.getElementById('sfx').files || [])[0];
+      var sfxEnabled = document.getElementById('sfx-on').checked;
+      var sfxDataURL = sfxFile ? await readDataURL(sfxFile) : '';
       progress(55);
 
       var exported = {
@@ -517,6 +768,14 @@
       if (iData < 0 || iBody < 0) throw new Error('模板占位丢失，请重新准备模板');
 
       var inject = '<script>setTimeout(function(){try{window.changeTheme("' + theme + '")}catch(e){}},2200);<\/script>';
+
+      if (sfxEnabled) {
+        var modSrc = (document.getElementById('bayin-src') || {}).textContent || '';
+        if (modSrc) {
+          inject += (sfxDataURL ? '<script>window.__BAYIN_SFX=' + JSON.stringify(sfxDataURL) + ';<\/script>' : '')
+                 +  '<script id="bayin-sfx">' + modSrc + '<\/script>';
+        }
+      }
 
       var parts;
       if (iBody > iData) {
