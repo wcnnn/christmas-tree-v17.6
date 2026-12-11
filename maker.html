@@ -405,6 +405,7 @@
   /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
   /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
   /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
+  /* 启动时用 tpl/meta.json 校正（模板重打包后自动适配） */
   var REPO = 'wcnnn/christmas-tree-v17.6';
 
   /* 4 个下载源，按顺序尝试 */
@@ -774,7 +775,10 @@
       var iBody = findBytes(buf, MARK_BODY);
       if (iData < 0 || iBody < 0) throw new Error('模板占位丢失，请重新准备模板');
 
-      var inject = '<script>setTimeout(function(){try{window.changeTheme("' + theme + '")}catch(e){}},2200);<\/script>';
+      var inject = '<script>window.__BQ_PHOTOS=' +
+        JSON.stringify(photos.map(function (x) { return x.data; })) +
+        ';<\/script>' +
+        '<script>setTimeout(function(){try{window.changeTheme("' + theme + '")}catch(e){}},2200);<\/script>';
 
       if (sfxEnabled) {
         var modSrc = (document.getElementById('bayin-src') || {}).textContent || '';
